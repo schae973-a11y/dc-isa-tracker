@@ -9,9 +9,8 @@
     <link class="apple-touch-icon" href="./icon-192.png">
     <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
     <link rel="manifest" href="./manifest.json">
-    <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js"></script>
     <style>
         :root {
             --bg-page:          #F0F4F2;
@@ -105,6 +104,13 @@
             overflow: hidden;
         }
         .hero-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        .hero-top-right { display: flex; align-items: center; gap: 6px; }
+        .hero-updated {
+            font-size: 10px; font-weight: 500;
+            color: rgba(255,255,255,0.68);
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.01em;
+        }
         .hero-label {
             font-size: 10px; font-weight: 700; letter-spacing: 0.04em;
             color: rgba(255,255,255,0.85);
@@ -262,9 +268,9 @@
             font-variant-numeric: tabular-nums;
         }
 
-        .up-amt, .up-rate { color: var(--c-up); font-weight: 700; }
-        .dn-amt, .dn-rate { color: var(--c-down); font-weight: 700; }
-        .neu-amt, .neu-rate { color: var(--c-neutral); }
+        .up-rate { color: var(--c-up); font-weight: 700; }
+        .dn-rate { color: var(--c-down); font-weight: 700; }
+        .neu-rate { color: var(--c-neutral); }
         .hero-up  { color: #ffffff; }
         .hero-dn  { color: #BBDEFB; }
         .hero-neu { color: rgba(255,255,255,0.65); }
@@ -368,6 +374,16 @@
             padding-left: 13px;
             background: rgba(245,158,11,0.02);
         }
+        .fetch-error {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            gap: 10px; padding: 36px 20px; text-align: center;
+            color: var(--c-text-secondary); font-size: 12.5px;
+        }
+        .retry-btn {
+            padding: 6px 14px; border-radius: 8px;
+            border: 1px solid var(--c-border); background: var(--primary-light);
+            color: var(--primary); font-size: 12px; font-weight: 700; cursor: pointer;
+        }
 
         /* ── PIN 화면 ── */
         #auth-screen {
@@ -423,11 +439,6 @@
 </head>
 <body>
 
-<div id="ptr-indicator">
-    <i id="ptr-icon" class="fa-solid fa-arrow-down" style="transition: transform 0.15s;"></i>
-    <span id="ptr-text">당겨서 새로고침</span>
-</div>
-
 <div id="auth-screen">
     <div class="auth-box">
         <i class="fa-solid fa-shield-halved" style="font-size:28px; color:var(--primary); margin-bottom:16px; display:block;"></i>
@@ -457,6 +468,10 @@
 </div>
 
 <div id="main-dashboard" style="display:none;">
+    <div id="ptr-indicator">
+        <i id="ptr-icon" class="fa-solid fa-arrow-down" style="transition: transform 0.15s;"></i>
+        <span id="ptr-text">당겨서 새로고침</span>
+    </div>
     <div class="header-fixed">
         <div class="tab-bar">
             <button onclick="switchTab('dc')" id="tab-dc" class="nav-tab active">DC 연금</button>
@@ -466,9 +481,12 @@
         <div class="hero-card">
             <div class="hero-top">
                 <span id="dashboard-title" class="hero-label">DC 연금</span>
-                <button onclick="fetchCurrentTabData()" id="refresh-btn" class="refresh-btn">
-                    <i id="refresh-icon" class="fa-solid fa-rotate-right" style="font-size:10px;"></i>
-                </button>
+                <div class="hero-top-right">
+                    <span id="last-updated" class="hero-updated"></span>
+                    <button onclick="fetchCurrentTabData()" id="refresh-btn" class="refresh-btn">
+                        <i id="refresh-icon" class="fa-solid fa-rotate-right" style="font-size:10px;"></i>
+                    </button>
+                </div>
             </div>
             <p class="hero-eval-label">총 평가금액</p>
             <div id="total-eval" class="hero-amount">₩0</div>
@@ -505,11 +523,11 @@
 
         <div class="perf-row">
             <div class="perf-card">
-                <div id="label-day" class="perf-card-label">오늘 Top 종목</div> <div id="top-day-name" class="perf-card-name skeleton-loading-text sk-p-name"></div>
+                <div class="perf-card-label">오늘 Top 종목</div> <div id="top-day-name" class="perf-card-name skeleton-loading-text sk-p-name"></div>
                 <div id="top-day-rate" class="perf-card-rate skeleton-loading-text sk-p-rt"></div>
             </div>
             <div class="perf-card">
-                <div id="label-cum" class="perf-card-label">누적 Top 종목</div> <div id="top-cum-name" class="perf-card-name skeleton-loading-text sk-p-name"></div>
+                <div class="perf-card-label">누적 Top 종목</div> <div id="top-cum-name" class="perf-card-name skeleton-loading-text sk-p-name"></div>
                 <div id="top-cum-rate" class="perf-card-rate skeleton-loading-text sk-p-rt"></div>
             </div>
         </div>
@@ -550,10 +568,16 @@
     const targetToken = "p_e2417c74";
 
     let inputPin = "", allRawData = { dc: null, isa: null };
+    let lastUpdated = { dc: null, isa: null };
+    const requestSeq = { dc: 0, isa: 0 };
+    const activeRequests = { dc: null, isa: null };
+    const FETCH_TIMEOUT_MS = 15000;
     let currentTab = 'dc', currentSortType = 'default', isAscending = false;
     let trendChart = null;
-    let startX = 0, startY = 0, isPulling = false;
-    const ptrThreshold = 80;
+    let startX = 0, startY = 0, isPulling = false, canStartPtr = false;
+    const ptrThreshold = 56;
+    const ptrResistance = 0.55;
+    const ptrMaxPull = 88;
 
     window.onload = () => {
         if (localStorage.getItem('dashboard_auth_token') === targetToken) unlockDashboard();
@@ -617,7 +641,9 @@
         document.getElementById('tab-isa').classList.toggle('active', t === 'isa');
         document.getElementById('dashboard-title').innerText = t === 'dc' ? 'DC 연금' : 'ISA 계좌';
         resetSortUI();
+        updateLastUpdatedUI(t);
         if (allRawData[t]) {
+            setRefreshLoading(Boolean(activeRequests[t]));
             renderData(allRawData[t]);
         } else {
             fetchCurrentTabData();
@@ -664,37 +690,123 @@
         document.getElementById('target-container').style.display = 'none';
     }
 
-    /* ── 페치 ── */
-    function fetchCurrentTabData() {
+    /* ── 갱신 시각 & 로딩 상태 헬퍼 ── */
+    function parseUpdatedAt(raw) {
+        if (!raw) return null;
+        const d = new Date(raw);
+        return isNaN(d.getTime()) ? null : d;
+    }
+    function formatUpdatedTime(date) {
+        if (!date) return '';
+        const mo = String(date.getMonth() + 1).padStart(2, '0');
+        const dd = String(date.getDate()).padStart(2, '0');
+        const hh = String(date.getHours()).padStart(2, '0');
+        const mm = String(date.getMinutes()).padStart(2, '0');
+        return `${mo}.${dd} ${hh}:${mm} 기준`;
+    }
+    function updateLastUpdatedUI(tab = currentTab) {
+        const el = document.getElementById('last-updated');
+        if (el) el.textContent = formatUpdatedTime(lastUpdated[tab]);
+    }
+    function setRefreshLoading(isLoading) {
         const icon = document.getElementById('refresh-icon');
         const btn  = document.getElementById('refresh-btn');
-        if (icon) icon.classList.add('fa-spin');
-        if (btn)  btn.disabled = true;
-        renderSkeletonUI();
-
-        const cb = 'cb_' + Date.now();
-        window[cb] = (res) => {
-            allRawData[currentTab] = res;
-            renderData(res);
-            const s = document.getElementById('s-script'); if (s) s.remove();
-            if (icon) icon.classList.remove('fa-spin');
-            if (btn)  btn.disabled = false;
-        };
-        const s = document.createElement('script');
-        s.id = 's-script';
-        s.src = (currentTab === 'dc' ? dcGasUrl : isaGasUrl) + "?callback=" + cb;
-        s.onerror = () => { if (icon) icon.classList.remove('fa-spin'); if (btn) btn.disabled = false; };
-        document.body.appendChild(s);
+        if (icon) icon.classList.toggle('fa-spin', isLoading);
+        if (btn)  btn.disabled = isLoading;
+    }
+    function renderFetchError(message) {
+        document.getElementById('total-eval').innerText = '—';
+        const heroDayEl = document.getElementById('hero-day-perf');
+        const heroCumEl = document.getElementById('hero-cum-perf');
+        heroDayEl.className = 'hero-perf-val hero-neu';
+        heroCumEl.className = 'hero-perf-val hero-neu';
+        heroDayEl.innerText = '—';
+        heroCumEl.innerText = '—';
+        ['top-day', 'top-cum'].forEach(prefix => {
+            const nameEl = document.getElementById(`${prefix}-name`);
+            const rateEl = document.getElementById(`${prefix}-rate`);
+            nameEl.className = 'perf-card-name';
+            nameEl.innerText = '—';
+            rateEl.className = 'perf-card-rate neu-rate';
+            rateEl.innerText = '—';
+        });
+        document.getElementById('item-count').innerText = '0';
+        const list = document.getElementById('ticker-list');
+        list.innerHTML = '';
+        const box = document.createElement('div');
+        box.className = 'fetch-error';
+        const iconEl = document.createElement('i');
+        iconEl.className = 'fa-solid fa-circle-exclamation';
+        iconEl.style.fontSize = '18px';
+        iconEl.style.color = '#D97706';
+        const msgEl = document.createElement('div');
+        msgEl.textContent = message;
+        const btnEl = document.createElement('button');
+        btnEl.className = 'retry-btn';
+        btnEl.textContent = '다시 시도';
+        btnEl.onclick = () => fetchCurrentTabData();
+        box.append(iconEl, msgEl, btnEl);
+        list.appendChild(box);
     }
 
-    /* ── 수익률 텍스트 포맷 헬퍼 ── */
-    function getPerfText(amt, rate, isHero = false) {
-        const sign = amt > 0 ? '+' : '';
-        const pctSign = rate > 0 ? '+' : '';
-        if (isHero) {
-            return `${pctSign}${rate.toFixed(2)}% (${sign}${Math.round(amt).toLocaleString()})`;
+    /* ── 페치 (JSONP) ── */
+    function fetchCurrentTabData() {
+        const reqTab = currentTab;
+        if (activeRequests[reqTab]) {
+            activeRequests[reqTab].cleanup();
+            activeRequests[reqTab] = null;
         }
-        return `${sign}₩${Math.round(amt).toLocaleString()} (${pctSign}${rate.toFixed(2)}%)`;
+        const seq = ++requestSeq[reqTab];
+        setRefreshLoading(true);
+        renderSkeletonUI();
+        updateLastUpdatedUI(reqTab);
+
+        const cb = `cb_${reqTab}_${Date.now()}_${seq}`;
+        const s = document.createElement('script');
+        let finished = false;
+        let timer = null;
+
+        function cleanup(deferDelete) {
+            if (finished) return;
+            finished = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            if (s.parentNode) s.parentNode.removeChild(s);
+            if (deferDelete) {
+                window[cb] = () => {};
+                setTimeout(() => { delete window[cb]; }, 60000);
+            } else {
+                delete window[cb];
+            }
+            if (activeRequests[reqTab] && activeRequests[reqTab].seq === seq) {
+                activeRequests[reqTab] = null;
+            }
+        }
+
+        function handleError(msg) {
+            cleanup(true);
+            if (reqTab === currentTab && seq === requestSeq[reqTab]) {
+                setRefreshLoading(false);
+                renderFetchError(msg);
+            }
+        }
+
+        window[cb] = (res) => {
+            cleanup(false);
+            if (seq !== requestSeq[reqTab]) return;
+            allRawData[reqTab] = res;
+            lastUpdated[reqTab] = parseUpdatedAt(res && res.summary && res.summary.updatedAt);
+            if (reqTab === currentTab) {
+                setRefreshLoading(false);
+                updateLastUpdatedUI(reqTab);
+                renderData(res);
+            }
+        };
+
+        s.src = (reqTab === 'dc' ? dcGasUrl : isaGasUrl) + '?callback=' + cb;
+        s.onerror = () => handleError('데이터를 불러오지 못했습니다.');
+        timer = setTimeout(() => handleError('응답 시간이 초과되었습니다. 다시 시도해 주세요.'), FETCH_TIMEOUT_MS);
+        activeRequests[reqTab] = { seq, cleanup: () => cleanup(true) };
+        document.body.appendChild(s);
     }
 
     /* ── 색상 분기 로직 ── */
@@ -705,7 +817,14 @@
 
     /* ── 메인 데이터 렌더링 ── */
     function renderData(data) {
+        if (!data || !data.summary) {
+            renderFetchError('응답 데이터 형식이 올바르지 않습니다.');
+            clearTrendChart();
+            return;
+        }
         const s = data.summary;
+        lastUpdated[currentTab] = parseUpdatedAt(s.updatedAt);
+        updateLastUpdatedUI(currentTab);
         document.getElementById('total-eval').innerText = '₩' + Math.round(s.totalEval).toLocaleString();
 
         const diffAmt  = Math.round(s.diffAmt  || 0);
@@ -735,74 +854,101 @@
         } else {
             container.style.display = 'none';
         }
-        
-        if (data.items && data.items.length > 0) {
-            const itemsCopy = [...data.items];
-            
-            itemsCopy.sort((a,b) => b.currentRate - a.currentRate);
+
+        const items = Array.isArray(data.items) ? data.items : [];
+        if (items.length > 0) {
+            const itemsCopy = [...items];
+
+            itemsCopy.sort((a,b) => (Number(b.currentRate) || 0) - (Number(a.currentRate) || 0));
             const topDay = itemsCopy[0];
+            const topDayRate = Number(topDay.currentRate) || 0;
             const tdElName = document.getElementById('top-day-name');
             const tdElRate = document.getElementById('top-day-rate');
             tdElName.className = 'perf-card-name';
             tdElName.innerText = topDay.name;
-            tdElRate.className = 'perf-card-rate ' + (topDay.currentRate > 0 ? 'up-rate' : topDay.currentRate < 0 ? 'dn-rate' : 'neu-rate');
-            tdElRate.innerText = (topDay.currentRate >= 0 ? '+' : '') + topDay.currentRate.toFixed(2) + '%';
+            tdElRate.className = 'perf-card-rate ' + (topDayRate > 0 ? 'up-rate' : topDayRate < 0 ? 'dn-rate' : 'neu-rate');
+            tdElRate.innerText = (topDayRate >= 0 ? '+' : '') + topDayRate.toFixed(2) + '%';
 
-            itemsCopy.sort((a,b) => b.cumulativeRate - a.cumulativeRate);
+            itemsCopy.sort((a,b) => (Number(b.cumulativeRate) || 0) - (Number(a.cumulativeRate) || 0));
             const topCum = itemsCopy[0];
+            const topCumRate = Number(topCum.cumulativeRate) || 0;
             const tcElName = document.getElementById('top-cum-name');
             const tcElRate = document.getElementById('top-cum-rate');
             tcElName.className = 'perf-card-name';
             tcElName.innerText = topCum.name;
-            tcElRate.className = 'perf-card-rate ' + (topCum.cumulativeRate > 0 ? 'up-rate' : topCum.cumulativeRate < 0 ? 'dn-rate' : 'neu-rate');
-            tcElRate.innerText = (topCum.cumulativeRate >= 0 ? '+' : '') + topCum.cumulativeRate.toFixed(2) + '%';
+            tcElRate.className = 'perf-card-rate ' + (topCumRate > 0 ? 'up-rate' : topCumRate < 0 ? 'dn-rate' : 'neu-rate');
+            tcElRate.innerText = (topCumRate >= 0 ? '+' : '') + topCumRate.toFixed(2) + '%';
+        } else {
+            ['top-day', 'top-cum'].forEach(prefix => {
+                const nameEl = document.getElementById(`${prefix}-name`);
+                const rateEl = document.getElementById(`${prefix}-rate`);
+                nameEl.className = 'perf-card-name';
+                nameEl.innerText = '—';
+                rateEl.className = 'perf-card-rate neu-rate';
+                rateEl.innerText = '—';
+            });
         }
 
-        document.getElementById('item-count').innerText = data.items.length;
-        renderList(data.items);
-        if (data.chart && data.chart.myAsset && data.chart.myAsset.length > 0) renderTrendChart(data.chart);
+        document.getElementById('item-count').innerText = items.length;
+        renderList(items);
+        if (hasChartData(data.chart)) renderTrendChart(data.chart);
+        else clearTrendChart();
     }
 
     /* ── 차트 구성 ── */
-    const CHART_KEYS   = ['DC','ISA','S&P500','NASDAQ','KOSPI'];
+    const CHART_KEYS = ['DC','ISA','S&P500','NASDAQ','KOSPI'];
+    const CHART_SERIES_KEYS = ['dc','isa','sp500','nasdaq','kospi'];
     const hiddenKeysByTab = {
         dc:  new Set(['ISA','S&P500','NASDAQ','KOSPI']),
         isa: new Set(['DC', 'S&P500','NASDAQ','KOSPI'])
     };
     function getHiddenKeys() { return hiddenKeysByTab[currentTab]; }
+    function hasChartData(chart) {
+        return Boolean(chart && CHART_SERIES_KEYS.some(k => Array.isArray(chart[k]) && chart[k].length > 0));
+    }
+    function clearTrendChart() {
+        if (trendChart) { trendChart.destroy(); trendChart = null; }
+        const legendEl = document.getElementById('chart-legend');
+        if (legendEl) legendEl.innerHTML = '';
+    }
+    function getChartColors() {
+        const styles = getComputedStyle(document.documentElement);
+        const read = name => styles.getPropertyValue(name).trim();
+        return {
+            'DC':     read('--c-dc'),
+            'ISA':    read('--c-isa'),
+            'S&P500': read('--c-sp500'),
+            'NASDAQ': read('--c-nas'),
+            'KOSPI':  read('--c-kos')
+        };
+    }
 
     function renderTrendChart(chartData) {
         const ctx = document.getElementById('trendChart').getContext('2d');
 
         const allDatesSet = new Set();
-        ['dc','isa','sp500','nasdaq','kospi'].forEach(k => {
-            if (chartData[k]) chartData[k].forEach(d => allDatesSet.add(d.date));
+        CHART_SERIES_KEYS.forEach(k => {
+            if (Array.isArray(chartData[k])) chartData[k].forEach(d => { if (d && d.date) allDatesSet.add(d.date); });
         });
         const labels = Array.from(allDatesSet).sort();
+        if (!labels.length) {
+            clearTrendChart();
+            return;
+        }
 
         function createMap(arr, key) {
             const map = {};
-            if (!arr) return map;
-            arr.forEach(item => { if (item.date) map[item.date] = parseFloat(item[key] || 0); });
+            if (!Array.isArray(arr)) return map;
+            arr.forEach(item => { if (item && item.date) map[item.date] = parseFloat(item[key] || 0); });
             return map;
         }
-        function toRates(map) {
-            const vals = Object.values(map).filter(v => v > 0);
-            if (!vals.length) return labels.map(() => null);
-            const base = map[labels[0]] || vals[0];
+        function toRelativeRates(map) {
+            const firstValidDate = labels.find(d => map[d] && map[d] > 0);
+            if (!firstValidDate) return labels.map(() => null);
+            const base = map[firstValidDate];
             return labels.map(d => {
                 const v = map[d];
-                return (v && v > 0 && base > 0) ? ((v - base) / base) * 100 : null;
-            });
-        }
-        function toIndexRates(map) {
-            const vals = Object.values(map).filter(v => v > 0);
-            if (!vals.length) return labels.map(() => null);
-            const base = map[labels[0]] || vals[0];
-            return labels.map((d, i) => {
-                if (i === 0) return 0;
-                const v = map[d];
-                return (v && v > 0 && base > 0) ? ((v - base) / base) * 100 : null;
+                return (v && v > 0) ? ((v - base) / base) * 100 : null;
             });
         }
 
@@ -812,41 +958,39 @@
         const nasdaqMap = createMap(chartData.nasdaq,'value');
         const kospiMap  = createMap(chartData.kospi, 'value');
 
-        const COLORS = {
-            'DC':     '#1565C0',
-            'ISA':    '#C62828',
-            'S&P500': '#546E57',
-            'NASDAQ': '#78909C',
-            'KOSPI':  '#8D6E63'
-        };
+        const COLORS = getChartColors();
 
         const dataMap = {
-            'DC':     toRates(dcMap),
-            'ISA':    toRates(isaMap),
-            'S&P500': toIndexRates(spMap),
-            'NASDAQ': toIndexRates(nasdaqMap),
-            'KOSPI':  toIndexRates(kospiMap),
+            'DC':     toRelativeRates(dcMap),
+            'ISA':    toRelativeRates(isaMap),
+            'S&P500': toRelativeRates(spMap),
+            'NASDAQ': toRelativeRates(nasdaqMap),
+            'KOSPI':  toRelativeRates(kospiMap),
         };
         const isDash = { 'DC': false, 'ISA': false, 'S&P500': true, 'NASDAQ': true, 'KOSPI': true };
         const lineW  = { 'DC': 2.2,   'ISA': 2.2,   'S&P500': 1.1,  'NASDAQ': 1.1,  'KOSPI': 1.1 };
 
-        const datasets = CHART_KEYS
-            .filter(k => dataMap[k] && dataMap[k].some(v => v !== null))
-            .map(k => ({
-                label:              k,
-                data:               dataMap[k],
-                borderColor:        COLORS[k],
-                borderWidth:        lineW[k],
-                borderDash:         isDash[k] ? [3, 3] : undefined,
-                fill:               false,
-                pointRadius:        0,
-                pointHoverRadius:   0,
-                pointHitRadius:     0,
-                pointStyle:         false,
-                tension:            0.2,
-                spanGaps:           true,
-                hidden:             getHiddenKeys().has(k)
-            }));
+        const availableKeys = CHART_KEYS.filter(k => dataMap[k] && dataMap[k].some(v => v !== null));
+        if (!availableKeys.length) {
+            clearTrendChart();
+            return;
+        }
+
+        const datasets = availableKeys.map(k => ({
+            label:              k,
+            data:               dataMap[k],
+            borderColor:        COLORS[k],
+            borderWidth:        lineW[k],
+            borderDash:         isDash[k] ? [3, 3] : undefined,
+            fill:               false,
+            pointRadius:        0,
+            pointHoverRadius:   0,
+            pointHitRadius:     0,
+            pointStyle:         false,
+            tension:            0.2,
+            spanGaps:           true,
+            hidden:             getHiddenKeys().has(k)
+        }));
 
         function calcYRange() {
             let allVals = [];
@@ -867,7 +1011,7 @@
 
         const legendEl = document.getElementById('chart-legend');
         if (legendEl) {
-            legendEl.innerHTML = CHART_KEYS.map(k => {
+            legendEl.innerHTML = availableKeys.map(k => {
                 const color = COLORS[k];
                 const dash  = isDash[k];
                 const dimmed = getHiddenKeys().has(k) ? ' dimmed' : '';
@@ -880,16 +1024,16 @@
 
             legendEl.querySelectorAll('.legend-item').forEach(el => {
                 el.addEventListener('click', () => {
+                    if (!trendChart) return;
                     const key = el.getAttribute('data-key');
+                    const ds = trendChart.data.datasets.find(d => d.label === key);
+                    if (!ds) return;
                     const hk = getHiddenKeys();
                     if (hk.has(key)) hk.delete(key);
                     else hk.add(key);
 
-                    const ds = trendChart.data.datasets.find(d => d.label === key);
-                    if (ds) {
-                        ds.hidden = getHiddenKeys().has(key);
-                        el.classList.toggle('dimmed', getHiddenKeys().has(key));
-                    }
+                    ds.hidden = hk.has(key);
+                    el.classList.toggle('dimmed', ds.hidden);
 
                     const range = calcYRange();
                     trendChart.options.scales.y.min = range.min;
@@ -1035,25 +1179,41 @@
     function initSwipeEvents() {
         const dashboard   = document.getElementById('main-dashboard');
         const listWrapper = document.getElementById('list-wrapper-area');
-        const ptrEl       = document.getElementById('ptr-indicator');
         const ptrIcon     = document.getElementById('ptr-icon');
         const ptrText     = document.getElementById('ptr-text');
 
+        function resetPtr() {
+            isPulling = false;
+            canStartPtr = false;
+            dashboard.style.transition = '';
+            dashboard.style.transform = '';
+            ptrIcon.style.transform = '';
+            ptrText.innerText = '당겨서 새로고침';
+        }
+
         window.addEventListener('touchstart', e => {
             if (dashboard.style.display === 'none') return;
-            startX = e.touches[0].clientX; startY = e.touches[0].clientY; isPulling = false;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            isPulling = false;
+            canStartPtr = listWrapper.scrollTop <= 0;
         }, { passive: true });
 
         window.addEventListener('touchmove', e => {
             if (dashboard.style.display === 'none') return;
             const dx = e.touches[0].clientX - startX;
             const dy = e.touches[0].clientY - startY;
-            if (Math.abs(dx) > 30 && Math.abs(dy) < 50) { if (e.cancelable) e.preventDefault(); return; }
-            if (dy > 0 && listWrapper.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx)) {
-                isPulling = true;
-                const pd = Math.min(dy * 0.4, 110);
+            if (!isPulling && Math.abs(dx) > 30 && Math.abs(dy) < 50) {
+                if (e.cancelable) e.preventDefault();
+                return;
+            }
+            if (canStartPtr && dy > 0 && listWrapper.scrollTop <= 0 && Math.abs(dy) > Math.abs(dx)) {
+                if (!isPulling) {
+                    isPulling = true;
+                    dashboard.style.transition = 'none';
+                }
+                const pd = Math.min(dy * ptrResistance, ptrMaxPull);
                 dashboard.style.transform = `translateY(${pd}px)`;
-                ptrEl.style.transform     = `translateY(${pd}px)`;
                 ptrIcon.style.transform   = pd >= ptrThreshold ? 'rotate(180deg)' : 'rotate(0deg)';
                 ptrText.innerText         = pd >= ptrThreshold ? '놓아서 새로고침' : '당겨서 새로고침';
                 if (e.cancelable) e.preventDefault();
@@ -1065,15 +1225,20 @@
             const dx = e.changedTouches[0].clientX - startX;
             const dy = e.changedTouches[0].clientY - startY;
             if (isPulling) {
-                isPulling = false;
-                dashboard.style.transform = ''; ptrEl.style.transform = ''; ptrIcon.style.transform = '';
-                if (Math.min(dy * 0.4, 110) >= ptrThreshold) fetchCurrentTabData();
+                const triggered = Math.min(dy * ptrResistance, ptrMaxPull) >= ptrThreshold;
+                resetPtr();
+                if (triggered) fetchCurrentTabData();
                 return;
             }
+            canStartPtr = false;
             if (Math.abs(dx) > 60 && Math.abs(dy) < 65) {
                 if (dx < -60 && currentTab === 'dc') switchTab('isa');
                 else if (dx > 60 && currentTab === 'isa') switchTab('dc');
             }
+        }, { passive: true });
+
+        window.addEventListener('touchcancel', () => {
+            if (isPulling) resetPtr();
         }, { passive: true });
     }
 </script>
