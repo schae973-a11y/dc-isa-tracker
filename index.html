@@ -960,6 +960,7 @@
     let hideAmount = localStorage.getItem('dashboard_hide_amount') === '1';
     let expandedTicker = null;
     let toastTimer = null;
+    let chartRestoreTimer = null;
 
     const requestSeq = { dc: 0, isa: 0 };
     const activeRequests = { dc: null, isa: null };
@@ -980,13 +981,39 @@
             const mq = window.matchMedia('(prefers-color-scheme: dark)');
             const onThemeChange = () => {
                 if (allRawData[currentTab] && hasChartData(allRawData[currentTab].chart)) {
-                    renderTrendChart(allRawData[currentTab].chart);
+                    renderTrendChart(allRawData[currentTab].chart, { animate: false });
                 }
             };
             if (mq.addEventListener) mq.addEventListener('change', onThemeChange);
             else if (mq.addListener) mq.addListener(onThemeChange);
         }
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) scheduleChartRestore(60);
+        });
+        window.addEventListener('pageshow', () => scheduleChartRestore(60));
+        window.addEventListener('focus', () => scheduleChartRestore(60));
+        window.addEventListener('resize', () => scheduleChartRestore(150));
+        const trendCanvas = document.getElementById('trendChart');
+        if (trendCanvas) {
+            trendCanvas.addEventListener('contextlost', () => scheduleChartRestore(100));
+            trendCanvas.addEventListener('contextrestored', () => scheduleChartRestore(60));
+        }
     };
+
+    function scheduleChartRestore(delay = 60) {
+        clearTimeout(chartRestoreTimer);
+        chartRestoreTimer = setTimeout(() => {
+            if (document.hidden) return;
+            const dashboard = document.getElementById('main-dashboard');
+            if (!dashboard || dashboard.style.display === 'none') return;
+            const tabData = allRawData[currentTab];
+            if (!tabData || !hasChartData(tabData.chart)) return;
+            requestAnimationFrame(() => {
+                if (document.hidden) return;
+                renderTrendChart(tabData.chart, { animate: false });
+            });
+        }, delay);
+    }
 
     /* ── 유틸 ── */
     function escapeHtml(str) {
@@ -1414,8 +1441,13 @@
         };
     }
 
-    function renderTrendChart(chartData) {
-        const ctx = document.getElementById('trendChart').getContext('2d');
+    function renderTrendChart(chartData, opts = {}) {
+        const canvas = document.getElementById('trendChart');
+        if (!canvas) return;
+        const container = canvas.parentElement;
+        if (document.hidden || (container && (container.clientWidth === 0 || container.clientHeight === 0))) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
 
         const allDatesSet = new Set();
         CHART_SERIES_KEYS.forEach(k => {
@@ -1562,6 +1594,7 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
+                animation: opts.animate === false ? false : undefined,
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: { display: false },
