@@ -187,13 +187,13 @@
             white-space: nowrap;
         }
 
-        /* ── 히어로 카드 ── */
+        /* ── 히어로 섹션 (화면 전체 폭) ── */
         .hero-card {
-            margin: 8px 12px 0;
+            margin: 0;
             background: var(--bg-hero);
-            border-radius: 18px;
-            padding: 13px 15px 11px;
-            box-shadow: 0 6px 18px rgba(27, 94, 32, 0.2), 0 1px 3px rgba(0, 0, 0, 0.08);
+            border-radius: 0;
+            padding: 14px 16px 12px;
+            box-shadow: none;
             position: relative;
             overflow: hidden;
         }
@@ -350,23 +350,28 @@
             gap: 6px;
         }
 
-        /* ── 슬림 Top 종목 스트립 ── */
+        /* ── 슬림 Top 종목 스트립 (전체 폭 2열) ── */
         .perf-row {
             display: flex;
-            gap: 8px;
-            margin: 8px 12px 0;
+            gap: 0;
+            margin: 0;
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--c-border);
         }
         .perf-card {
             flex: 1;
             min-width: 0;
-            background: var(--bg-card);
-            border-radius: 12px;
-            border: 1px solid var(--c-border);
-            padding: 7px 10px;
+            background: transparent;
+            border-radius: 0;
+            border: none;
+            padding: 9px 16px;
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 6px;
+        }
+        .perf-card + .perf-card {
+            border-left: 1px solid var(--c-divider);
         }
         .perf-card-info { min-width: 0; flex: 1; }
         .perf-card-label {
@@ -394,13 +399,16 @@
         .dn-rate { color: var(--c-down); }
         .neu-rate { color: var(--c-neutral); }
 
-        /* ── 차트 카드 ── */
+        /* ── 차트 섹션 (화면 전체 폭) ── */
         .chart-card {
-            margin: 8px 12px 0;
+            margin: 8px 0 0;
             background: var(--bg-card);
-            border-radius: 14px;
-            border: 1px solid var(--c-border);
-            padding: 10px 11px 8px;
+            border-radius: 0;
+            border-top: 1px solid var(--c-border);
+            border-bottom: 1px solid var(--c-border);
+            border-left: none;
+            border-right: none;
+            padding: 12px 16px 10px;
         }
         .chart-header {
             display: flex;
@@ -468,13 +476,13 @@
             height: 128px;
         }
 
-        /* ── 종목 리스트 ── */
+        /* ── 종목 리스트 (화면 전체 폭) ── */
         .list-wrapper {
             flex: 1;
             overflow-y: auto;
             -webkit-overflow-scrolling: touch;
             background: var(--bg-list);
-            border-radius: 18px 18px 0 0;
+            border-radius: 0;
             margin-top: 8px;
             border-top: 1px solid var(--c-border);
             padding-bottom: max(20px, env(safe-area-inset-bottom));
@@ -487,7 +495,7 @@
             top: 0;
             z-index: 10;
             background: var(--bg-list);
-            padding: 10px 14px 8px;
+            padding: 11px 16px 8px;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -531,7 +539,7 @@
         /* ── 보유 종목 카드 (2줄 + 아코디언 상세) ── */
         .ticker-list { padding: 0; }
         .ticker-card {
-            padding: 11px 14px;
+            padding: 11px 16px;
             border-bottom: 1px solid var(--c-divider);
             background: transparent;
             cursor: pointer;
@@ -541,7 +549,7 @@
         .ticker-card:active { background: var(--bg-chip); }
         .ticker-card.warn {
             border-left: 3px solid var(--c-warn-accent);
-            padding-left: 11px;
+            padding-left: 13px;
         }
         .ticker-line1 {
             display: flex;
